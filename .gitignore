@@ -1,0 +1,26 @@
+# dependencies
+node_modules/
+
+# builds
+dist/
+build/
+*.tsbuildinfo
+
+# secrets: never commit these
+.env
+.env.*
+!.env.example
+*.pem
+credentials*.json
+service-account*.json
+
+# firebase emulator data and logs
+.firebase/
+emulator-data/
+*-debug.log
+
+# editor and OS
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
