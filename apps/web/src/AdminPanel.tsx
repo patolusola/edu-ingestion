@@ -3,6 +3,7 @@ import { collection, onSnapshot, orderBy, query } from "firebase/firestore";
 import { sendPasswordResetEmail } from "firebase/auth";
 import { auth, db } from "./lib/firebase";
 import { apiPost } from "./lib/api";
+import { SchoolSetup } from "./SchoolSetup";
 
 type School = { schoolId: string; name: string; lga: string; state: string };
 type StaffUser = { uid: string; email: string; displayName: string; role: string; status: string };
@@ -18,7 +19,10 @@ export function AdminPanel({ role, schoolId }: { role: string; schoolId: string 
         <SchoolsSection selected={selectedSchool} onSelect={setSelectedSchool} />
       )}
       {selectedSchool ? (
-        <StaffSection schoolId={selectedSchool} />
+        <>
+          <StaffSection schoolId={selectedSchool} />
+          <SchoolSetup schoolId={selectedSchool} />
+        </>
       ) : (
         <p>Select a school to manage its staff.</p>
       )}

@@ -1,20 +1,15 @@
 import "./firebaseAdmin";
-import { randomInt } from "node:crypto";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { Role, type UserClaims } from "@edu/shared";
 import { canActForSchool, requireRole, requireUser, type AuthVars } from "./auth";
+import { randomCode } from "./ids";
 
 const db = getFirestore();
 export const admin = new Hono<AuthVars>();
 admin.use("*", requireUser);
-
-// Readable IDs without look-alike characters (no 0/O, 1/I).
-const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const randomCode = (length: number) =>
-  Array.from({ length }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
 
 const CreateSchool = z.object({
   name: z.string().trim().min(2),
