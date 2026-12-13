@@ -7,6 +7,7 @@ import { canActForSchool, requireRole, requireUser, type AuthVars } from "./auth
 import { createStorage } from "./storage";
 import { admin } from "./admin";
 import { roster } from "./roster";
+import { lagosDate } from "./dates";
 
 const storage = createStorage();
 const app = new Hono<AuthVars>();
@@ -46,11 +47,6 @@ app.post("/uploads/sign", requireUser, requireRole("teacher", "principal", "scho
   const url = await storage.createUploadUrl("rawImages", path, contentType);
   return c.json({ url, path });
 });
-
-// Today's date in Nigeria, as YYYY-MM-DD.
-function lagosDate(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
-}
 
 const port = Number(process.env.PORT ?? 8787);
 serve({ fetch: app.fetch, port });

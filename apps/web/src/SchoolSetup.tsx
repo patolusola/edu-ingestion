@@ -1,14 +1,16 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
-import { parseStudentLine, type NewStudent } from "@edu/shared";
+import { parseStudentLine, parseStudentTable, type NewStudent } from "@edu/shared";
 import { db } from "./lib/firebase";
 import { apiPost } from "./lib/api";
+import { readRows } from "./lib/readSpreadsheet";
 import { useCollection } from "./lib/useCollection";
 
 type Term = { termId: string; session: string; term: number };
 type SchoolClass = { classId: string; termId: string; name: string; formTeacherUid: string | null };
 type Subject = { subjectId: string; name: string };
 type Staff = { uid: string; displayName: string; role: string };
+type ClassSubject = { classSubjectId: string; classId: string; subjectId: string; teacherUid: string; termId: string };
 type Enrollment = { studentId: string; lastName: string; firstName: string; gender: string | null; admissionNo: string | null };
 
 const LEVELS = ["JSS1", "JSS2", "JSS3", "SS1", "SS2", "SS3"];
@@ -35,17 +37,39 @@ export function SchoolSetup({ schoolId }: { schoolId: string }) {
   return (
     <section style={{ marginTop: 32 }}>
       <h2>School setup · {schoolId}</h2>
+      <ExportButton schoolId={schoolId} />
       <TermsSection schoolId={schoolId} terms={terms} termId={termId} onPick={setPickedTerm} />
       <SubjectsSection schoolId={schoolId} />
       {termId ? (
         <>
           <ClassesSection schoolId={schoolId} termId={termId} />
+          <SubjectTeachersSection schoolId={schoolId} termId={termId} />
           <StudentsSection schoolId={schoolId} termId={termId} />
         </>
       ) : (
         <p>Add a term first.</p>
       )}
     </section>
+  );
+}
+
+function ExportButton({ schoolId }: { schoolId: string }) {
+  const [message, setMessage] = useState("");
+
+  async function run() {
+    setMessage("Exporting…");
+    try {
+      const { files } = await apiPost<{ files: string[] }>("/roster/export", { schoolId });
+      setMessage(`Exported ${files.length} files to the landing bucket`);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Export failed");
+    }
+  }
+
+  return (
+    <p>
+      <button onClick={run}>Export full roster</button> {message}
+    </p>
   );
 }
 
@@ -162,6 +186,57 @@ function ClassesSection({ schoolId, termId }: { schoolId: string; termId: string
   );
 }
 
+function SubjectTeachersSection({ schoolId, termId }: { schoolId: string; termId: string }) {
+  const classes = useCollection<SchoolClass>(`schools/${schoolId}/classes`, "name")
+    .items.filter((k) => k.termId === termId);
+  const subjects = useCollection<Subject>(`schools/${schoolId}/subjects`, "name").items;
+  const staff = useCollection<Staff>(`schools/${schoolId}/users`, "displayName").items;
+  const assignments = useCollection<ClassSubject>(`schools/${schoolId}/classSubjects`, "classSubjectId")
+    .items.filter((a) => a.termId === termId);
+  const [form, setForm] = useState({ classId: "", subjectId: "", teacherUid: "" });
+  const [message, setMessage] = useState("");
+
+  const className = (id: string) => classes.find((k) => k.classId === id)?.name ?? id;
+  const subjectName = (id: string) => subjects.find((s) => s.subjectId === id)?.name ?? id;
+  const staffName = (id: string) => staff.find((s) => s.uid === id)?.displayName ?? id;
+
+  async function assign(e: FormEvent) {
+    e.preventDefault();
+    await save(() => apiPost("/roster/class-subjects", { schoolId, ...form }), setMessage, "Teacher assigned");
+  }
+
+  return (
+    <div>
+      <h3>Subject teachers</h3>
+      <ul>
+        {assignments
+          .sort((a, b) => className(a.classId).localeCompare(className(b.classId)))
+          .map((a) => (
+            <li key={a.classSubjectId}>
+              {className(a.classId)} · {subjectName(a.subjectId)} · {staffName(a.teacherUid)}
+            </li>
+          ))}
+      </ul>
+      <form onSubmit={assign} style={formStyle}>
+        <select value={form.classId} required onChange={(e) => setForm({ ...form, classId: e.target.value })}>
+          <option value="">Class</option>
+          {classes.map((k) => <option key={k.classId} value={k.classId}>{k.name}</option>)}
+        </select>
+        <select value={form.subjectId} required onChange={(e) => setForm({ ...form, subjectId: e.target.value })}>
+          <option value="">Subject</option>
+          {subjects.map((s) => <option key={s.subjectId} value={s.subjectId}>{s.name}</option>)}
+        </select>
+        <select value={form.teacherUid} required onChange={(e) => setForm({ ...form, teacherUid: e.target.value })}>
+          <option value="">Teacher</option>
+          {staff.map((s) => <option key={s.uid} value={s.uid}>{s.displayName}</option>)}
+        </select>
+        <button type="submit">Assign</button>
+      </form>
+      <p>{message}</p>
+    </div>
+  );
+}
+
 function StudentsSection({ schoolId, termId }: { schoolId: string; termId: string }) {
   const classes = useCollection<SchoolClass>(`schools/${schoolId}/classes`, "name")
     .items.filter((k) => k.termId === termId);
@@ -191,6 +266,28 @@ function StudentsSection({ schoolId, termId }: { schoolId: string; termId: strin
   const ready = parsed.filter((s): s is NewStudent => s !== null);
   const problems = lines.filter((_, i) => parsed[i] === null);
 
+  // A CSV/Excel file fills the same box, so the list can be checked before adding.
+  async function importFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const { students, problems: fileProblems } = parseStudentTable(await readRows(file));
+      const clean = (v: string | null) => (v ?? "").replace(/,/g, " ");
+      setText(
+        students
+          .map((s) => [s.lastName, s.firstName, s.gender ?? "", s.admissionNo ?? ""].map(clean).join(", "))
+          .join("\n"),
+      );
+      setMessage(
+        `Loaded ${students.length} students from ${file.name}.` +
+          (fileProblems.length ? ` Skipped: ${fileProblems.join("; ")}` : " Check the list, then click Add students."),
+      );
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Could not read the file");
+    }
+  }
+
   async function add(e: FormEvent) {
     e.preventDefault();
     const body = { schoolId, classId, students: ready };
@@ -218,9 +315,12 @@ function StudentsSection({ schoolId, termId }: { schoolId: string; termId: strin
               </li>
             ))}
           </ol>
+          <p>
+            Upload a list: <input type="file" accept=".csv,.xlsx" onChange={importFile} />
+          </p>
           <form onSubmit={add} style={{ display: "grid", gap: 8, maxWidth: 480 }}>
             <textarea rows={8} value={text} onChange={(e) => setText(e.target.value)}
-              placeholder={"One student per line: Surname, First name, Gender, Admission no.\nOkafor, Ada, F, ADM/2024/015\nBello, Musa, M"} />
+              placeholder={"Or type one student per line: Surname, First name, Gender, Admission no.\nOkafor, Ada, F, ADM/2024/015\nBello, Musa, M"} />
             <p>
               {ready.length} ready to add
               {problems.length > 0 && ` · ${problems.length} line(s) need a surname and first name: ${problems.join("; ")}`}

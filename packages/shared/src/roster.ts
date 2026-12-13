@@ -65,3 +65,68 @@ export function parseStudentLine(line: string): NewStudent | null {
     admissionNo: parts[3] || null,
   };
 }
+
+export const AssignSubjectTeacherInput = z.object({
+  schoolId: z.string().min(1),
+  classId: z.string().min(1),
+  subjectId: z.string().min(1),
+  teacherUid: z.string().min(1),
+});
+
+// Column headings we recognise in uploaded CSV/Excel files.
+const HEADER_ALIASES: Record<keyof NewStudent, string[]> = {
+  lastName: ["surname", "lastname", "familyname"],
+  firstName: ["firstname", "givenname", "forename"],
+  otherNames: ["othernames", "othername", "middlename"],
+  gender: ["gender", "sex"],
+  admissionNo: ["admissionno", "admissionnumber", "admno", "regno", "registrationno", "admission"],
+};
+
+const text = (v: unknown) => String(v ?? "").trim();
+const headerKey = (v: unknown) => text(v).toLowerCase().replace(/[^a-z]/g, "");
+
+// Rows from a CSV/Excel file (first row = headings) → students + problems to show.
+export function parseStudentTable(rows: unknown[][]): { students: NewStudent[]; problems: string[] } {
+  const [header, ...body] = rows;
+  if (!header) return { students: [], problems: ["The file is empty"] };
+
+  const keys = header.map(headerKey);
+  const col = (field: keyof NewStudent) => keys.findIndex((k) => HEADER_ALIASES[field].includes(k));
+  const idx = {
+    lastName: col("lastName"),
+    firstName: col("firstName"),
+    otherNames: col("otherNames"),
+    gender: col("gender"),
+    admissionNo: col("admissionNo"),
+  };
+  if (idx.lastName < 0 || idx.firstName < 0) {
+    return {
+      students: [],
+      problems: ["The first row must have column headings, including Surname and First name"],
+    };
+  }
+
+  const cell = (row: unknown[], i: number) => (i < 0 ? "" : text(row[i]));
+  const students: NewStudent[] = [];
+  const problems: string[] = [];
+
+  body.forEach((row, n) => {
+    if (row.every((v) => text(v) === "")) return; // skip blank rows
+    const lastName = cell(row, idx.lastName);
+    const firstName = cell(row, idx.firstName);
+    if (!lastName || !firstName) {
+      problems.push(`Row ${n + 2} needs a surname and first name`);
+      return;
+    }
+    const g = cell(row, idx.gender).toLowerCase();
+    students.push({
+      lastName,
+      firstName,
+      otherNames: cell(row, idx.otherNames) || null,
+      gender: g.startsWith("m") ? "male" : g.startsWith("f") ? "female" : null,
+      admissionNo: cell(row, idx.admissionNo) || null,
+    });
+  });
+
+  return { students, problems };
+}

@@ -1,14 +1,17 @@
 import "./firebaseAdmin";
 import { Hono } from "hono";
+import { z } from "zod";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import {
   AddStudentsInput,
+  AssignSubjectTeacherInput,
   CreateClassInput,
   CreateSubjectInput,
   CreateTermInput,
   termIdFor,
 } from "@edu/shared";
 import { canActForSchool, requireRole, requireUser, type AuthVars } from "./auth";
+import { exportAllReference, safeExport } from "./exports";
 import { isAlreadyExists, parseBody } from "./http";
 import { randomCode } from "./ids";
 
@@ -26,18 +29,18 @@ roster.post("/terms", async (c) => {
   if (!canActForSchool(c.get("user"), t.schoolId)) return c.json(NOT_YOURS, 403);
 
   const termId = termIdFor(t.session, t.term);
+  const record = { ...t, termId, closureDays: [] };
   try {
     await db.doc(`schools/${t.schoolId}/terms/${termId}`).create({
-      ...t,
-      termId,
-      closureDays: [],
+      ...record,
       createdAt: FieldValue.serverTimestamp(),
     });
   } catch (err) {
     if (isAlreadyExists(err)) return c.json({ error: `${termId} already exists` }, 409);
     throw err;
   }
-  return c.json({ termId }, 201);
+  const exported = await safeExport(t.schoolId, "terms", [record]);
+  return c.json({ termId, exported }, 201);
 });
 
 // Add a subject, e.g. MATH / Mathematics
@@ -47,17 +50,18 @@ roster.post("/subjects", async (c) => {
   const s = p.data;
   if (!canActForSchool(c.get("user"), s.schoolId)) return c.json(NOT_YOURS, 403);
 
+  const record = { ...s, subjectId: s.code };
   try {
     await db.doc(`schools/${s.schoolId}/subjects/${s.code}`).create({
-      ...s,
-      subjectId: s.code,
+      ...record,
       createdAt: FieldValue.serverTimestamp(),
     });
   } catch (err) {
     if (isAlreadyExists(err)) return c.json({ error: `${s.code} already exists` }, 409);
     throw err;
   }
-  return c.json({ subjectId: s.code }, 201);
+  const exported = await safeExport(s.schoolId, "subjects", [record]);
+  return c.json({ subjectId: s.code, exported }, 201);
 });
 
 // Add a class for a term, e.g. JSS2A, with an optional form teacher
@@ -85,13 +89,39 @@ roster.post("/classes", async (c) => {
   if (!existing.empty) return c.json({ error: `${name} already exists this term` }, 409);
 
   const classId = `CLS-${randomCode(6)}`;
+  const record = { ...k, classId, name };
   await db.doc(`schools/${k.schoolId}/classes/${classId}`).set({
-    ...k,
-    classId,
-    name,
+    ...record,
     createdAt: FieldValue.serverTimestamp(),
   });
-  return c.json({ classId, name }, 201);
+  const exported = await safeExport(k.schoolId, "classes", [record]);
+  return c.json({ classId, name, exported }, 201);
+});
+
+// Assign (or reassign) the teacher of a subject in a class
+roster.post("/class-subjects", async (c) => {
+  const p = await parseBody(c, AssignSubjectTeacherInput);
+  if (!p.ok) return p.res;
+  const a = p.data;
+  if (!canActForSchool(c.get("user"), a.schoolId)) return c.json(NOT_YOURS, 403);
+
+  const [cls, subject, teacher] = await Promise.all([
+    db.doc(`schools/${a.schoolId}/classes/${a.classId}`).get(),
+    db.doc(`schools/${a.schoolId}/subjects/${a.subjectId}`).get(),
+    db.doc(`schools/${a.schoolId}/users/${a.teacherUid}`).get(),
+  ]);
+  if (!cls.exists) return c.json({ error: "Class not found" }, 404);
+  if (!subject.exists) return c.json({ error: "Subject not found" }, 404);
+  if (!teacher.exists) return c.json({ error: "Teacher is not staff at this school" }, 400);
+
+  const classSubjectId = `${a.classId}_${a.subjectId}`;
+  const record = { ...a, classSubjectId, termId: cls.get("termId") as string };
+  await db.doc(`schools/${a.schoolId}/classSubjects/${classSubjectId}`).set({
+    ...record,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  const exported = await safeExport(a.schoolId, "class_subjects", [record]);
+  return c.json({ classSubjectId, exported });
 });
 
 // Add new students to a class: creates each student and their enrollment for the term
@@ -129,29 +159,44 @@ roster.post("/students", async (c) => {
 
   const batch = db.batch();
   const now = FieldValue.serverTimestamp();
+  const studentRecords = [];
+  const enrollmentRecords = [];
+
   for (const s of students) {
     const studentId = `STU-${randomCode(8)}`;
-    batch.set(db.doc(`schools/${schoolId}/students/${studentId}`), {
-      ...s,
-      studentId,
-      schoolId,
-      status: "active",
-      createdAt: now,
-      createdBy: me.uid,
-    });
+    const student = { ...s, studentId, schoolId, status: "active" };
     // Names are copied onto the enrollment so a class list loads in one read.
-    batch.set(db.doc(`schools/${schoolId}/enrollments/${termId}_${studentId}`), {
-      studentId,
-      classId,
-      termId,
-      schoolId,
-      lastName: s.lastName,
-      firstName: s.firstName,
-      gender: s.gender,
-      admissionNo: s.admissionNo,
-      createdAt: now,
+    const enrollment = {
+      studentId, classId, termId, schoolId,
+      lastName: s.lastName, firstName: s.firstName,
+      gender: s.gender, admissionNo: s.admissionNo,
+    };
+    batch.set(db.doc(`schools/${schoolId}/students/${studentId}`), {
+      ...student, createdAt: now, createdBy: me.uid,
     });
+    batch.set(db.doc(`schools/${schoolId}/enrollments/${termId}_${studentId}`), {
+      ...enrollment, createdAt: now,
+    });
+    studentRecords.push(student);
+    enrollmentRecords.push(enrollment);
   }
   await batch.commit();
-  return c.json({ created: students.length }, 201);
+
+  const results = await Promise.all([
+    safeExport(schoolId, "students", studentRecords),
+    safeExport(schoolId, "enrollments", enrollmentRecords),
+  ]);
+  return c.json({ created: students.length, exported: results.every(Boolean) }, 201);
+});
+
+// Export the full current roster for a school (backfill or repair)
+const ExportInput = z.object({ schoolId: z.string().min(1) });
+
+roster.post("/export", async (c) => {
+  const p = await parseBody(c, ExportInput);
+  if (!p.ok) return p.res;
+  if (!canActForSchool(c.get("user"), p.data.schoolId)) return c.json(NOT_YOURS, 403);
+
+  const files = await exportAllReference(p.data.schoolId);
+  return c.json({ files });
 });
