@@ -10,7 +10,8 @@
   "scripts": {
     "dev:web": "npm run dev -w apps/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "dev:api": "npm run dev -w apps/api"
+    "dev:api": "npm run dev -w apps/api",
+    "set-role": "npm run set-role -w apps/api --"
   },
   "engines": {
     "node": ">=20"

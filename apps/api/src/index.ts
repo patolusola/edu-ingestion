@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import { paths } from "@edu/shared";
-import { requireUser, type AuthVars } from "./auth";
+import { canActForSchool, requireRole, requireUser, type AuthVars } from "./auth";
 import { createStorage } from "./storage";
 
 const storage = createStorage();
@@ -28,14 +28,16 @@ const SignUploadBody = z.object({
   contentType: z.literal("image/jpeg"),
 });
 
-app.post("/uploads/sign", requireUser, async (c) => {
+app.post("/uploads/sign", requireUser, requireRole("teacher", "principal", "school_admin", "platform_admin"), async (c) => {
   const parsed = SignUploadBody.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) {
     return c.json({ error: "Invalid request", issues: parsed.error.issues }, 400);
   }
   const { type, schoolId, submissionId, index, contentType } = parsed.data;
 
-  // TODO (roles step): check that this user belongs to schoolId.
+    if (!canActForSchool(c.get("user"), schoolId)) {
+    return c.json({ error: "You can only upload for your own school" }, 403);
+  }
   const path = paths.rawImage(type, schoolId, lagosDate(), submissionId, index);
   const url = await storage.createUploadUrl("rawImages", path, contentType);
   return c.json({ url, path });

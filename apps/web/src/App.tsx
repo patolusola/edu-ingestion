@@ -15,12 +15,19 @@ export default function App() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [role, setRole] = useState<string | null>(null);
 
   // Firebase remembers the sign-in, so a returning teacher goes straight in.
-  useEffect(
+    useEffect(
     () =>
-      onAuthStateChanged(auth, (u) => {
+      onAuthStateChanged(auth, async (u) => {
         setUser(u);
+        if (u) {
+          const token = await u.getIdTokenResult();
+          setRole((token.claims.role as string) ?? null);
+        } else {
+          setRole(null);
+        }
         setChecking(false);
       }),
     [],
@@ -46,6 +53,7 @@ export default function App() {
       <main style={{ padding: 24, fontFamily: "system-ui" }}>
         <h1>Signed in</h1>
         <p>{user.email}</p>
+        <p>Role: {role ?? "none assigned"}</p>
         <button onClick={() => signOut(auth)}>Sign out</button>
         <UploadTest />
       </main>
