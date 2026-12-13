@@ -5,6 +5,7 @@ import { z } from "zod";
 import { paths } from "@edu/shared";
 import { canActForSchool, requireRole, requireUser, type AuthVars } from "./auth";
 import { createStorage } from "./storage";
+import { admin } from "./admin";
 
 const storage = createStorage();
 const app = new Hono<AuthVars>();
@@ -19,6 +20,7 @@ app.use(
 );
 
 app.get("/health", (c) => c.json({ ok: true }));
+app.route("/admin", admin);
 
 const SignUploadBody = z.object({
   type: z.enum(["attendance", "results", "roster"]),

@@ -7,6 +7,7 @@ import {
 } from "firebase/auth";
 import { auth } from "./lib/firebase";
 import { UploadTest } from "./UploadTest";
+import { AdminPanel } from "./AdminPanel";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -16,6 +17,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [role, setRole] = useState<string | null>(null);
+  const [schoolId, setSchoolId] = useState<string | null>(null);
 
   // Firebase remembers the sign-in, so a returning teacher goes straight in.
     useEffect(
@@ -25,8 +27,10 @@ export default function App() {
         if (u) {
           const token = await u.getIdTokenResult();
           setRole((token.claims.role as string) ?? null);
+          setSchoolId((token.claims.schoolId as string) ?? null);
         } else {
           setRole(null);
+          setSchoolId(null);
         }
         setChecking(false);
       }),
@@ -56,6 +60,9 @@ export default function App() {
         <p>Role: {role ?? "none assigned"}</p>
         <button onClick={() => signOut(auth)}>Sign out</button>
         <UploadTest />
+        {(role === "platform_admin" || role === "school_admin") && (
+          <AdminPanel role={role} schoolId={schoolId} />
+        )}
       </main>
     );
   }
