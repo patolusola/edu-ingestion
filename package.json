@@ -11,7 +11,10 @@
     "dev:web": "npm run dev -w apps/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "dev:api": "npm run dev -w apps/api",
-    "set-role": "npm run set-role -w apps/api --"
+    "set-role": "npm run set-role -w apps/api --",
+    "deploy:firestore": "firebase deploy --only firestore",
+    "build:web": "npm run build -w apps/web",
+    "preview:web": "npm run preview -w apps/web"
   },
   "engines": {
     "node": ">=20"
@@ -21,5 +24,8 @@
     "fsevents@2.3.3": true,
     "@firebase/util@1.15.4": true,
     "protobufjs@7.6.6": true
+  },
+  "devDependencies": {
+    "firebase-tools": "^15.40.0"
   }
 }

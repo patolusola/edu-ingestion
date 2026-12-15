@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import {
+  AddClosureInput,
   AddStudentsInput,
   AssignSubjectTeacherInput,
   CreateClassInput,
@@ -187,6 +188,29 @@ roster.post("/students", async (c) => {
     safeExport(schoolId, "enrollments", enrollmentRecords),
   ]);
   return c.json({ created: students.length, exported: results.every(Boolean) }, 201);
+});
+
+// Mark a whole-school closure day (holiday, strike) so registers aren't expected.
+roster.post("/closures", async (c) => {
+  const p = await parseBody(c, AddClosureInput);
+  if (!p.ok) return p.res;
+  const a = p.data;
+  if (!canActForSchool(c.get("user"), a.schoolId)) return c.json(NOT_YOURS, 403);
+
+  const ref = db.doc(`schools/${a.schoolId}/terms/${a.termId}`);
+  const term = await ref.get();
+  if (!term.exists) return c.json({ error: "Term not found" }, 404);
+  if (a.date < term.get("startDate") || a.date > term.get("endDate")) {
+    return c.json({ error: "That date is outside this term" }, 400);
+  }
+
+  const existing = (term.get("closureDays") ?? []) as { date: string; reason: string }[];
+  const closureDays = [...existing.filter((d) => d.date !== a.date), { date: a.date, reason: a.reason }]
+    .sort((x, y) => x.date.localeCompare(y.date));
+
+  await ref.update({ closureDays });
+  const exported = await safeExport(a.schoolId, "terms", [{ ...term.data(), closureDays }]);
+  return c.json({ closureDays, exported });
 });
 
 // Export the full current roster for a school (backfill or repair)

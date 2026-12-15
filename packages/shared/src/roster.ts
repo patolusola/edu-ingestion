@@ -130,3 +130,10 @@ export function parseStudentTable(rows: unknown[][]): { students: NewStudent[]; 
 
   return { students, problems };
 }
+
+export const AddClosureInput = z.object({
+  schoolId: z.string().min(1),
+  termId: z.string().min(1),
+  date: isoDate,
+  reason: z.string().trim().min(2).max(80), // e.g. "Public holiday", "Teachers' strike"
+});

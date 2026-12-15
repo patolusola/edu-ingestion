@@ -6,7 +6,7 @@ import { apiPost } from "./lib/api";
 import { readRows } from "./lib/readSpreadsheet";
 import { useCollection } from "./lib/useCollection";
 
-type Term = { termId: string; session: string; term: number };
+type Term = { termId: string; session: string; term: number; closureDays?: { date: string; reason: string }[] };
 type SchoolClass = { classId: string; termId: string; name: string; formTeacherUid: string | null };
 type Subject = { subjectId: string; name: string };
 type Staff = { uid: string; displayName: string; role: string };
@@ -42,6 +42,9 @@ export function SchoolSetup({ schoolId }: { schoolId: string }) {
       <SubjectsSection schoolId={schoolId} />
       {termId ? (
         <>
+          {terms.find((t) => t.termId === termId) && (
+            <ClosuresSection schoolId={schoolId} term={terms.find((t) => t.termId === termId)!} />
+          )}
           <ClassesSection schoolId={schoolId} termId={termId} />
           <SubjectTeachersSection schoolId={schoolId} termId={termId} />
           <StudentsSection schoolId={schoolId} termId={termId} />
@@ -331,6 +334,35 @@ function StudentsSection({ schoolId, termId }: { schoolId: string; termId: strin
           </form>
         </>
       )}
+      <p>{message}</p>
+    </div>
+  );
+}
+
+function ClosuresSection({ schoolId, term }: { schoolId: string; term: Term }) {
+  const [form, setForm] = useState({ date: "", reason: "" });
+  const [message, setMessage] = useState("");
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    const body = { schoolId, termId: term.termId, ...form };
+    if (await save(() => apiPost("/roster/closures", body), setMessage, "Closure day added")) {
+      setForm({ date: "", reason: "" });
+    }
+  }
+
+  return (
+    <div>
+      <h3>Closure days · {term.termId}</h3>
+      <ul>
+        {(term.closureDays ?? []).map((d) => <li key={d.date}>{d.date} · {d.reason}</li>)}
+      </ul>
+      <form onSubmit={add} style={formStyle}>
+        <input type="date" value={form.date} required onChange={(e) => setForm({ ...form, date: e.target.value })} />
+        <input placeholder="Reason, e.g. Public holiday" value={form.reason} required
+          onChange={(e) => setForm({ ...form, reason: e.target.value })} />
+        <button type="submit">Add closure day</button>
+      </form>
       <p>{message}</p>
     </div>
   );

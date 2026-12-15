@@ -5,7 +5,7 @@ import { db } from "./lib/firebase";
 import { useCollection } from "./lib/useCollection";
 import { currentPeriod, todayInLagos } from "./lib/dates";
 
-type Term = { termId: string; startDate: string; endDate: string };
+type Term = { termId: string; startDate: string; endDate: string; closureDays?: { date: string; reason: string }[] };
 type SchoolClass = { classId: string; termId: string; name: string; formTeacherUid: string | null };
 type Enrollment = { studentId: string; lastName: string; firstName: string };
 type Saved = AttendanceSubmission & { pendingSync: boolean; exportError?: string };
@@ -87,6 +87,7 @@ export function Attendance({ schoolId, uid, role }: { schoolId: string; uid: str
     saved.filter((s) => s.period === p).sort((a, b) => b.confirmedAt.localeCompare(a.confirmedAt))[0] ?? null;
   const current = latest(period);
   const morning = latest("morning");
+  const closure = term?.closureDays?.find((d) => d.date === date);
 
   const [editing, setEditing] = useState(false);
   const [status, setStatus] = useState<SessionStatusValue>("taken");
@@ -161,7 +162,12 @@ export function Attendance({ schoolId, uid, role }: { schoolId: string; uid: str
         </select>
       </div>
 
-      {classId && !editing && (
+      {classId && closure && (
+        <p style={{ marginTop: 16 }}>
+          <strong>School closed</strong> · {closure.reason}. No register is needed for this day.
+        </p>
+      )}  
+      {classId && !editing && !closure && (
         <div style={{ marginTop: 16 }}>
           {current ? (
             <>
