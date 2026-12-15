@@ -8,6 +8,7 @@ import { createStorage } from "./storage";
 import { admin } from "./admin";
 import { roster } from "./roster";
 import { lagosDate } from "./dates";
+import { startAttendanceExporter } from "./attendanceExport";
 
 const storage = createStorage();
 const app = new Hono<AuthVars>();
@@ -51,3 +52,4 @@ app.post("/uploads/sign", requireUser, requireRole("teacher", "principal", "scho
 const port = Number(process.env.PORT ?? 8787);
 serve({ fetch: app.fetch, port });
 console.log(`API running on http://localhost:${port}`);
+startAttendanceExporter();

@@ -8,6 +8,7 @@ import {
 import { auth } from "./lib/firebase";
 import { UploadTest } from "./UploadTest";
 import { AdminPanel } from "./AdminPanel";
+import { Attendance } from "./Attendance";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -59,6 +60,7 @@ export default function App() {
         <p>{user.email}</p>
         <p>Role: {role ?? "none assigned"}</p>
         <button onClick={() => signOut(auth)}>Sign out</button>
+        {schoolId && <Attendance schoolId={schoolId} uid={user.uid} role={role ?? ""} />}
         <UploadTest />
         {(role === "platform_admin" || role === "school_admin") && (
           <AdminPanel role={role} schoolId={schoolId} />

@@ -3,22 +3,40 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() { return request.auth != null; }
-    function isPlatformAdmin() {
-      return signedIn() && request.auth.token.role == 'platform_admin';
-    }
+    function role() { return request.auth.token.role; }
+    function isPlatformAdmin() { return signedIn() && role() == 'platform_admin'; }
     function inSchool(schoolId) {
       return signedIn() && (isPlatformAdmin() || request.auth.token.schoolId == schoolId);
     }
 
     match /schools/{schoolId} {
-      // Staff can read their own school; platform admins can read all.
       allow read: if inSchool(schoolId);
-      // Schools and staff accounts are only created through the API.
       allow write: if false;
+
+      // Attendance registers: written straight from the app so they work offline.
+      match /attendance/{submissionId} {
+        allow read: if inSchool(schoolId);
+        allow create: if inSchool(schoolId)
+          && role() in ['teacher', 'principal', 'school_admin']
+          && request.resource.data.schoolId == schoolId
+          && request.resource.data.submissionId == submissionId
+          && request.resource.data.enteredBy == request.auth.uid
+          && request.resource.data.period in ['morning', 'afternoon']
+          && request.resource.data.status in ['taken', 'not_taken', 'school_closed']
+          && request.resource.data.source == 'manual'
+          && request.resource.data.exportStatus == 'pending'
+          && request.resource.data.marks is map
+          && request.resource.data.syncedAt == request.time
+          // Teachers may only take the register for classes they are form teacher of.
+          && (role() != 'teacher'
+              || get(/databases/$(database)/documents/schools/$(schoolId)/classes/$(request.resource.data.classId)).data.formTeacherUid == request.auth.uid);
+        // Registers are never edited or deleted; corrections are new documents.
+        allow update, delete: if false;
+      }
 
       match /{document=**} {
         allow read: if inSchool(schoolId);
-        allow write: if false; // opened per collection as we build each feature
+        allow write: if false;
       }
     }
   }
