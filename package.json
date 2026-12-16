@@ -14,7 +14,8 @@
     "set-role": "npm run set-role -w apps/api --",
     "deploy:firestore": "firebase deploy --only firestore",
     "build:web": "npm run build -w apps/web",
-    "preview:web": "npm run preview -w apps/web"
+    "preview:web": "npm run preview -w apps/web",
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev:api\" \"npm run dev:web\""
   },
   "engines": {
     "node": ">=20"
@@ -26,6 +27,7 @@
     "protobufjs@7.6.6": true
   },
   "devDependencies": {
+    "concurrently": "^10.1.0",
     "firebase-tools": "^15.40.0"
   }
 }
